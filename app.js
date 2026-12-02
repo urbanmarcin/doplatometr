@@ -5,8 +5,8 @@
  * Plik CSV nigdy nie jest wysyłany — po kliknięciu przycisku w ankiecie
  * przesyłany jest wyłącznie wybrany wariant odpowiedzi i opcjonalny adres e-mail.
  */
-const FEEDBACK_ENDPOINT = "";
-const WEB3FORMS_ACCESS_KEY = "";
+const FEEDBACK_ENDPOINT = "https://api.web3forms.com/submit";
+const WEB3FORMS_ACCESS_KEY = "96eacbb6-cdda-4664-8688-30eb72926afa";
 
 const PAGE_SIZE = 200;
 
