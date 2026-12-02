@@ -186,20 +186,31 @@
         </div>
       </div>
 
-      <!-- OPINIA UŻYTKOWNIKA -->
-      <div class="card panel feedback-card">
+      <!-- INFO W TRYBIE DEMO (ANKIETA TYLKO DLA PRAWDZIWEGO CSV) -->
+      <div class="card panel feedback-card hidden" id="demoFeedbackHint">
+        <div class="feedback-inner">
+          <div>
+            <h3>To podgląd na przykładowych danych</h3>
+            <p class="muted">
+              Wrzuć własny plik CSV z Allegro (na komputerze), żeby sprawdzić realne dopłaty w swoim sklepie i zostawić opinię o dalszym rozwoju narzędzia.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- OPINIA UŻYTKOWNIKA (WIDOCZNA TYLKO PO WGRANIU WŁASNEGO CSV) -->
+      <div class="card panel feedback-card" id="feedbackCard">
         <div class="feedback-inner">
           <div>
             <h3 id="feedbackHeading">Czy ten raport pokazał Ci opłaty, których wcześniej nie zauważyłeś?</h3>
             <p class="muted">
-              Rozwijam to narzędzie po godzinach. Twój głos pomoże mi zdecydować, czy budować wersję z porównywaniem miesięcy i gotowym zestawieniem pod reklamacje.
+              Rozwijam to narzędzie po godzinach. Twój głos pomoże mi zdecydować, czy budować płatną wersję z porównywaniem miesięcy i gotowym zestawieniem pod reklamacje.
             </p>
           </div>
 
           <div class="feedback-actions" id="feedbackButtons">
-            <button class="btn btn-primary" data-vote="paid_49" type="button">Tak — zapłaciłbym ok. 49 zł za pełny audyt</button>
-            <button class="btn btn-secondary" data-vote="useful_free" type="button">Przydatne, ale tylko w wersji darmowej</button>
-            <button class="btn btn-ghost" data-vote="not_useful" type="button">Nic nowego — widzę to w panelu</button>
+            <button class="btn btn-primary" data-vote="paid_49" type="button">Tak — zapłaciłbym ok. 49 zł za porównywanie miesięcy i eksport pod reklamacje</button>
+            <button class="btn btn-secondary" data-vote="no_paid" type="button">Nie potrzebuję płatnej wersji — wystarcza mi to co mam / panel Allegro</button>
           </div>
 
           <!-- OPCJONALNY E-MAIL PO KLIKNIĘCIU "TAK — ZAPŁACIŁBYM" -->

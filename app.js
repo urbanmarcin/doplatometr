@@ -517,10 +517,11 @@ function renderAnalysis() {
   document.getElementById("tabCountPickups").textContent = a.pickups.length;
   document.getElementById("tabCountOther").textContent = a.otherSuspicious.length;
 
-  // Reset feedback widget for new file
-  document.getElementById("feedbackHeading").textContent = state.isSample
-    ? "Czy taki raport dla Twojego sklepu byłby przydatny?"
-    : "Czy ten raport pokazał Ci opłaty, których wcześniej nie zauważyłeś?";
+  // Reset feedback widget for new file (show survey ONLY for real CSV uploads, never in demo mode)
+  document.getElementById("feedbackCard")?.classList.toggle("hidden", state.isSample);
+  document.getElementById("demoFeedbackHint")?.classList.toggle("hidden", !state.isSample);
+  document.getElementById("feedbackHeading").textContent =
+    "Czy ten raport pokazał Ci opłaty, których wcześniej nie zauważyłeś?";
   document.getElementById("feedbackButtons").classList.remove("hidden");
   document.getElementById("emailCaptureForm").classList.add("hidden");
   const thanksEl = document.getElementById("feedbackThanks");
