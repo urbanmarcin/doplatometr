@@ -5,5 +5,12 @@ Kod źródłowy aplikacji Dopłatometr (doplatometr.pl) jest udostępniany publi
 wyłącznie w celu weryfikacji bezpieczeństwa i prywatności (potwierdzenia, że plik CSV
 użytkownika jest przetwarzany w 100% lokalnie w przeglądarce i nie jest przesyłany na serwer).
 
-Kopiowanie, modyfikowanie, dalsze rozpowszechnianie ani komercyjne wykorzystywanie
-całości lub fragmentów tego kodu bez pisemnej zgody autora jest zabronione.
+Standardowe przeglądanie kodu na GitHubie oraz uruchamianie aplikacji w przeglądarce
+użytkownika na stronie doplatometr.pl jest dozwolone. Kopiowanie, modyfikowanie,
+dalsze rozpowszechnianie oraz komercyjne wykorzystywanie całości lub fragmentów tego kodu
+bez pisemnej zgody autora jest zabronione.
+
+Wyłączenie gwarancji (AS IS):
+Aplikacja jest udostępniana w stanie „takim, w jakim jest” (AS IS), bez jakiejkolwiek
+gwarancji wyraźnej ani dorozumianej. Autor nie ponosi odpowiedzialności za decyzje
+księgowe, podatkowe ani reklamacyjne podjęte na podstawie wygenerowanego zestawienia.

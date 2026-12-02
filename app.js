@@ -99,7 +99,7 @@ function parseCSVMatrix(text) {
       } else {
         field += ch;
       }
-    } else if (ch === '"') {
+    } else if (ch === '"' && field.length === 0) {
       inQuotes = true;
     } else if (ch === delimiter) {
       row.push(field.trim());
@@ -255,7 +255,7 @@ function analyzeAllegroCSV(csvText, fileName) {
   const colOffer = findColumn(headers, ["oferta", "numer oferty", "id oferty", "tytuł oferty"]);
   const colDelivery = findColumn(headers, ["dostawa", "metoda dostawy", "przewoźnik"]);
   const colAmount = findColumn(headers, ["kwota", "wartość", "kwota brutto", "kwota netto", "amount"]);
-  const colDebit = findColumn(headers, ["obciążenie", "obciazenie", "obciążenia", "obciazenia", "koszt", "opłata", "debit"]);
+  const colDebit = findColumn(headers, ["obciążenie", "obciazenie", "obciążenia", "obciazenia", "debit"]);
   const colCredit = findColumn(headers, ["uznanie", "uznania", "wpłata", "credit"]);
   const colCurrency = findColumn(headers, ["waluta", "currency"]);
   const colDetails = findColumn(headers, ["szczegóły operacji", "szczegóły", "szczegoly", "opis", "dodatkowe informacje"]);
@@ -266,10 +266,21 @@ function analyzeAllegroCSV(csvText, fileName) {
     );
   }
 
-  // Pass 1: find Offer IDs that had ANY sale in this file
+  // Pass 1: find Offer IDs that had ANY sale in this file & detect positive-only fee summary exports (e.g. Podsumowanie opłat)
   const activeSalesOfferKeys = new Set();
+  let negAmountCount = 0;
+  let posAmountCount = 0;
+  let hasInflowType = false;
+  const inflowTypeRx = /(wpłata od kupującego|zwrot prowizji|wypłata|uznanie)/i;
+
   for (const r of rows) {
     const type = (r[colType] || "").toLowerCase();
+    if (inflowTypeRx.test(type)) hasInflowType = true;
+    if (!colDebit && colAmount && r[colAmount]) {
+      const v = parseAmount(r[colAmount]);
+      if (v < 0) negAmountCount++;
+      else if (v > 0) posAmountCount++;
+    }
     const offerKey = colOffer ? extractOfferKey(r[colOffer]) : "";
     if (!offerKey) continue;
     if (
@@ -280,6 +291,8 @@ function analyzeAllegroCSV(csvText, fileName) {
       activeSalesOfferKeys.add(offerKey);
     }
   }
+
+  const positiveOnlyFeesMode = !colDebit && !!colAmount && negAmountCount === 0 && posAmountCount > 0 && !hasInflowType;
 
   const surcharges = [];
   const promoByOfferKey = new Map();
@@ -292,12 +305,16 @@ function analyzeAllegroCSV(csvText, fileName) {
   const knownNormalRx = /(prowizja od sprzedaży|wpłata od kupującego|wypłata|zwrot prowizji|abonament|allegro smart|allegro ads|allegro paczkomaty|allegro kurier|allegro one|allegro delivery|orlen paczka|pocztex|opłata za dostaw)/i;
   const excludeNonLeakAdditionalRx = /(pobran|\bcod\b|ubezpiecz|paliwow|awizacj|powiadomien|sms|ostrożnie|dokumenty zwrotne|potwierdzen)/i;
   const pickupRx = /(podjazd|odbiór przesyłki|zlecenie odbioru)/i;
-  const surchargeRx = /(gabaryt|weryfikacj|przekroczen|niestandard|ponadgabaryt|waga gabarytow|wymiar|\bnst\b|wer_gabaryt|dopłata za przesyłk|dopłata za wag)/i;
+  const strictSurchargeRx = /(weryfikacj|przekroczen|niestandard|ponadgabaryt|nadgabaryt|ponadwymiar|waga gabarytow|\bnst\b|wer_gabaryt|dopłata za gabaryt|dopłata za wymiar|dopłata za przesyłk|dopłata za wag|zmiana gabarytu)/i;
+  const softGabarytRx = /(gabaryt|wymiar)/i;
+  const surchargeContextRx = /(dopłat|dodatkow|korekt|weryfik|przekrocz|niestand|ponad|nadgabaryt|zmian|kara|niezgodn)/i;
   const promoRx = /(wyróżnien|promowan|pakiet wyróżnie|pakiet promo|utrzyman|pogrubien|podświetlen)/i;
   const otherLeakRx = /(korekta|kara umowna|brak zwrotu prowizji|rekompensat)/i;
 
   for (const r of rows) {
-    const rawCostCell = colDebit && r[colDebit] ? r[colDebit] : colAmount ? r[colAmount] : "";
+    const rawDebitCell = colDebit && r[colDebit] !== undefined ? String(r[colDebit]).trim() : "";
+    const rawAmountCell = colAmount && r[colAmount] !== undefined ? String(r[colAmount]).trim() : "";
+    const rawCostCell = rawDebitCell || rawAmountCell;
     const currency = detectCurrency(rawCostCell, colCurrency ? r[colCurrency] : "");
     if (currency !== "PLN") {
       skippedCurrencies.set(currency, (skippedCurrencies.get(currency) || 0) + 1);
@@ -305,17 +322,21 @@ function analyzeAllegroCSV(csvText, fileName) {
     }
 
     // Determine positive cost (absAmt):
-    // Case A: dedicated Obciążenie/Debit column (costs may be positive OR negative)
-    // Case B: single Kwota column (costs are negative)
+    // Case A: dedicated Obciążenie/Debit column (costs may be positive OR negative), with fallback to Kwota if non-numeric/empty
+    // Case B: single Kwota column (costs are negative, OR positive in positive-only fee summary exports)
     let absAmt = 0;
-    if (colDebit && r[colDebit] !== undefined && String(r[colDebit]).trim() !== "") {
-      const debitVal = parseAmount(r[colDebit]);
-      if (debitVal === 0) continue;
+    const debitVal = rawDebitCell ? parseAmount(rawDebitCell) : 0;
+    if (colDebit && debitVal !== 0) {
       absAmt = Math.abs(debitVal);
-    } else if (colAmount) {
-      const amtVal = parseAmount(r[colAmount]);
-      if (amtVal >= 0) continue; // positive = inflow/refund
-      absAmt = Math.abs(amtVal);
+    } else if (colAmount && rawAmountCell) {
+      const amtVal = parseAmount(rawAmountCell);
+      if (positiveOnlyFeesMode) {
+        if (amtVal <= 0) continue;
+        absAmt = amtVal;
+      } else {
+        if (amtVal >= 0) continue; // positive = inflow/refund
+        absAmt = Math.abs(amtVal);
+      }
     } else {
       continue;
     }
@@ -328,6 +349,10 @@ function analyzeAllegroCSV(csvText, fileName) {
     const dateRaw = colDate ? (r[colDate] || "").trim() : "";
     const combined = `${typeRaw} ${deliveryRaw} ${detailsRaw}`;
 
+    const isSurcharge =
+      (strictSurchargeRx.test(combined) || (softGabarytRx.test(typeRaw) && surchargeContextRx.test(combined))) &&
+      !excludeNonLeakAdditionalRx.test(typeRaw);
+
     // 1. Check pickups FIRST (so "Usługa dodatkowa - podjazd" goes to pickups, not surcharges!)
     if (pickupRx.test(combined)) {
       pickups.push({
@@ -337,8 +362,8 @@ function analyzeAllegroCSV(csvText, fileName) {
         details: detailsRaw,
         amount: absAmt,
       });
-    // 2. Check dimensional/weight surcharges, explicitly excluding COD/insurance/fuel in typeRaw (NOT Dostawa, so surcharges on "DPD pobranie" are caught!)
-    } else if (surchargeRx.test(combined) && !excludeNonLeakAdditionalRx.test(typeRaw)) {
+    // 2. Check dimensional/weight surcharges, avoiding false positives on normal "Paczkomaty InPost - gabaryt A/B/C" shipments & COD/insurance/fuel in typeRaw
+    } else if (isSurcharge) {
       surcharges.push({
         date: dateRaw,
         carrier: detectCarrier(combined),
@@ -398,6 +423,7 @@ function analyzeAllegroCSV(csvText, fileName) {
     fileName,
     rowCount: rows.length,
     headerRowNumber: headerIdx + 1,
+    positiveOnlyFeesMode,
     headers,
     mappedCols: { colDate, colType, colOffer, colDelivery, colAmount, colDebit, colCredit, colCurrency, colDetails },
     skippedCurrencies: Object.fromEntries(skippedCurrencies.entries()),
@@ -434,6 +460,7 @@ function renderAnalysis() {
   if (!a) return;
 
   document.getElementById("dropzone").classList.add("hidden");
+  document.getElementById("mobileHint")?.classList.add("hidden");
   document.getElementById("resultsSection").classList.remove("hidden");
   document.getElementById("errorBanner").classList.add("hidden");
   document.getElementById("demoBanner").classList.toggle("hidden", !state.isSample);
@@ -451,8 +478,9 @@ function renderAnalysis() {
 
   document.getElementById("fileMetaChip").textContent = `Plik: ${a.fileName} · ${a.rowCount} operacji`;
   document.getElementById("totalLeakHero").textContent = fmtPLN(a.totals.all);
+  const modeNote = a.positiveOnlyFeesMode ? " (wykryto eksport dodatnich kwot opłat)" : "";
   document.getElementById("fileStatsText").textContent =
-    "Zestawienie wygenerowane lokalnie w przeglądarce — plik nie został wysłany na żaden serwer.";
+    `Zestawienie wygenerowane lokalnie w przeglądarce — plik nie został wysłany na żaden serwer${modeNote}.`;
 
   document.getElementById("kpiSurcharges").textContent = fmtPLN(a.totals.surcharges);
   document.getElementById("kpiSurchargesCount").textContent = `${a.surcharges.length} pozycji`;
@@ -472,14 +500,15 @@ function renderAnalysis() {
   } else {
     const maxAmt = a.carriers[0].amount || 1;
     carrierBars.innerHTML = a.carriers
-      .map(
-        (c) => `
+      .map((c) => {
+        const pct = Math.max(4, Math.round((c.amount / maxAmt) * 100));
+        return `
         <div class="carrier-row">
           <div><strong>${escapeHtml(c.name)}</strong></div>
-          <div class="bar-track"><div class="bar-fill" style="width:${Math.max(4, (c.amount / maxAmt) * 100)}%"></div></div>
+          <progress class="carrier-progress" max="100" value="${pct}" aria-label="${escapeHtml(c.name)}">${pct}%</progress>
           <div class="carrier-amt">${fmtPLN(c.amount)}</div>
-        </div>`
-      )
+        </div>`;
+      })
       .join("");
   }
 
@@ -494,10 +523,13 @@ function renderAnalysis() {
     : "Czy ten raport pokazał Ci opłaty, których wcześniej nie zauważyłeś?";
   document.getElementById("feedbackButtons").classList.remove("hidden");
   document.getElementById("emailCaptureForm").classList.add("hidden");
-  document.getElementById("feedbackThanks").classList.add("hidden");
+  const thanksEl = document.getElementById("feedbackThanks");
+  thanksEl.classList.add("hidden");
+  thanksEl.classList.remove("feedback-warn");
 
   const diag = {
     wiersz_naglowka: a.headerRowNumber,
+    tryb_dodatnich_kwot_oplat: a.positiveOnlyFeesMode,
     wykryte_naglowki_CSV: a.headers,
     zmapowane_kolumny: a.mappedCols,
     pominiete_waluty_obce: a.skippedCurrencies,
@@ -619,11 +651,11 @@ function exportReportCSV() {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-async function sendValidationVote(vote, email = "") {
-  if (!FEEDBACK_ENDPOINT) return;
+async function sendFeedback(vote, email = "") {
+  if (!FEEDBACK_ENDPOINT) return { ok: false, reason: "unconfigured" };
   const source = state.isSample ? "demo" : "real_csv";
   const payload = {
-    subject: `[Walidacja] Głos: ${vote} (${source}) #${state.sessionId}`,
+    subject: `[Dopłatometr] Opinia: ${vote} (${source}) #${state.sessionId}`,
     session_id: state.sessionId,
     vote,
     source,
@@ -639,11 +671,31 @@ async function sendValidationVote(vote, email = "") {
       body: JSON.stringify(payload),
     });
     if (!res.ok) {
-      console.warn("[Walidacja] Endpoint zwrócił HTTP", res.status);
+      return { ok: false, reason: "http", status: res.status };
     }
-  } catch (err) {
-    console.warn("[Walidacja] Nie udało się wysłać głosu (offline lub CORS):", err);
+    return { ok: true };
+  } catch {
+    return { ok: false, reason: "network" };
   }
+}
+
+function showFeedbackResult(result, isEmailSubmit = false) {
+  const thanksEl = document.getElementById("feedbackThanks");
+  if (result.ok) {
+    thanksEl.classList.remove("feedback-warn");
+    thanksEl.textContent = isEmailSubmit
+      ? "Dziękuję! Adres e-mail został zapisany. Jeśli jakaś opłata w Twoim pliku nie została wykryta, rozwiń poniżej diagnostykę nazw kolumn (bez kwot) i podeślij mi ją."
+      : "Dziękuję za odpowiedź! Jeśli jakaś opłata w Twoim pliku nie została wykryta, rozwiń poniżej diagnostykę nazw kolumn (bez kwot) i podeślij mi ją — dopiszę regułę.";
+  } else if (result.reason === "unconfigured") {
+    thanksEl.classList.add("feedback-warn");
+    thanksEl.textContent =
+      "Formularz opinii nie jest jeszcze podpięty w tej kopii aplikacji. Napisz bezpośrednio na kontakt@doplatometr.pl — każda uwaga bardzo pomoże.";
+  } else {
+    thanksEl.classList.add("feedback-warn");
+    thanksEl.textContent =
+      "Nie udało się wysłać odpowiedzi (prawdopodobnie przeglądarka jest w trybie offline lub blokuje połączenie). Możesz napisać bezpośrednio na kontakt@doplatometr.pl.";
+  }
+  thanksEl.classList.remove("hidden");
 }
 
 function showError(msg) {
@@ -657,6 +709,12 @@ function handleFile(file) {
   const reader = new FileReader();
   reader.onload = () => {
     try {
+      const bytes = new Uint8Array(reader.result);
+      if (bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
+        throw new Error(
+          "Ten plik wygląda na arkusz Excel (.xlsx) lub archiwum ZIP, a nie CSV. W Allegro pobierz eksport w formacie CSV (lub zapisz arkusz w Excelu jako „CSV UTF-8”)."
+        );
+      }
       let text = new TextDecoder("utf-8").decode(reader.result);
       if (text.includes("\uFFFD")) {
         text = new TextDecoder("windows-1250").decode(reader.result);
@@ -668,6 +726,7 @@ function handleFile(file) {
       document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === "surcharges"));
       renderAnalysis();
     } catch (err) {
+      document.getElementById("csvFileInput").value = "";
       showError(err.message || "Nie udało się odczytać pliku CSV.");
     }
   };
@@ -709,6 +768,7 @@ document.getElementById("resetBtn").addEventListener("click", () => {
   document.getElementById("resultsSection").classList.add("hidden");
   document.getElementById("currencyWarning").classList.add("hidden");
   document.getElementById("dropzone").classList.remove("hidden");
+  document.getElementById("mobileHint")?.classList.remove("hidden");
 });
 
 document.querySelectorAll(".tab").forEach((btn) => {
@@ -729,35 +789,39 @@ document.getElementById("loadMoreBtn").addEventListener("click", () => {
 document.getElementById("exportCsvBtn").addEventListener("click", exportReportCSV);
 
 document.querySelectorAll("#feedbackButtons button").forEach((btn) => {
-  btn.addEventListener("click", () => {
+  btn.addEventListener("click", async () => {
     const vote = btn.dataset.vote;
     state.pendingVote = vote;
     document.getElementById("feedbackButtons").classList.add("hidden");
 
-    // Record the vote IMMEDIATELY so users closing the tab at the email prompt aren't lost
-    sendValidationVote(vote);
-
     if (vote === "paid_49") {
-      document.getElementById("emailCaptureForm").classList.remove("hidden");
+      // Record vote immediately so closing the tab at the email prompt still counts,
+      // and show honest fallback notice if endpoint is unconfigured/offline
+      const res = await sendFeedback(vote);
+      if (res.ok) {
+        document.getElementById("emailCaptureForm").classList.remove("hidden");
+      } else {
+        showFeedbackResult(res, false);
+      }
     } else {
-      document.getElementById("feedbackThanks").classList.remove("hidden");
+      const res = await sendFeedback(vote);
+      showFeedbackResult(res, false);
     }
   });
 });
 
-document.getElementById("emailCaptureForm").addEventListener("submit", (e) => {
+document.getElementById("emailCaptureForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const email = document.getElementById("betaEmailInput").value.trim();
-  if (email) {
-    sendValidationVote("paid_49_email", email);
-  }
+  if (!email) return;
+  const res = await sendFeedback("paid_49_email", email);
   document.getElementById("emailCaptureForm").classList.add("hidden");
-  document.getElementById("feedbackThanks").classList.remove("hidden");
+  showFeedbackResult(res, true);
 });
 
 document.getElementById("skipEmailBtn").addEventListener("click", () => {
   document.getElementById("emailCaptureForm").classList.add("hidden");
-  document.getElementById("feedbackThanks").classList.remove("hidden");
+  showFeedbackResult({ ok: true }, false);
 });
 
 document.getElementById("copyDiagBtn").addEventListener("click", async () => {
