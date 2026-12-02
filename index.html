@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dopłatometr — Analiza rozliczeń CSV dla sprzedawców Allegro</title>
+  <meta name="description" content="Spokojna, lokalna analiza pliku CSV z rozliczeń Allegro: zestawienie dopłat gabarytowych (DPD, InPost, DHL, Allegro Delivery), podjazdów kuriera i promowania ofert bez sprzedaży. 100% lokalnie w przeglądarce." />
+  <meta property="og:type" content="website" />
+  <meta property="og:locale" content="pl_PL" />
+  <meta property="og:url" content="https://doplatometr.pl/" />
+  <meta property="og:title" content="Dopłatometr — Lokalna analiza opłat dodatkowych z CSV Allegro" />
+  <meta property="og:description" content="Wyodrębnia w kilka sekund dopłaty gabarytowe (DPD, InPost, DHL, Allegro Delivery), opłaty za podjazdy kuriera i promowanie ofert bez sprzedaży. 100% w przeglądarce, bez logowania i bez API." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Crect x='3' y='3' width='18' height='18' rx='4' fill='%23ffffff' stroke='%231d4ed8' stroke-width='2'/%3E%3Cpath d='M8 15V11M12 15V8M16 15V12' stroke='%231d4ed8' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <svg class="brand-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="3" y="3" width="18" height="18" rx="4" stroke="#1d4ed8" stroke-width="2"/>
+          <path d="M8 15V11M12 15V8M16 15V12" stroke="#1d4ed8" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        <span class="brand-name">Dopłatometr</span>
+        <span class="brand-sub">Analiza CSV dla sprzedawców Allegro</span>
+      </div>
+      <div class="topbar-meta">
+        <span class="trust-badge">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 3l7 4v5c0 4.5-3 8.2-7 9-4-.8-7-4.5-7-9V7l7-4z" stroke="#15803d" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M9 12l2 2 4-4" stroke="#15803d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          100% lokalnie w przeglądarce (bez wysyłania pliku CSV)
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <p class="hero-kicker">Narzędzie analityczne · Otwarta wersja beta</p>
+      <h1>Przejrzyste zestawienie opłat dodatkowych z pliku CSV rozliczeń Allegro</h1>
+      <p class="subtitle">
+        Wyodrębnia w kilka sekund dopłaty gabarytowe i wagowe (DPD, InPost, DHL, Allegro Delivery), opłaty za podjazdy oraz koszty promowania ofert bez sprzedaży. Bez logowania i bez dostępu API/OAuth do konta.
+      </p>
+    </section>
+
+    <!-- BANER MOBILE (WIDOCZNY NA TELEFONACH) -->
+    <section class="card mobile-hint">
+      <div class="mobile-hint-inner">
+        <div>
+          <strong>Przeglądasz na telefonie?</strong>
+          <p class="muted" style="margin:4px 0 0;">
+            Kliknij <em>„Otwórz na przykładowych danych”</em> poniżej, żeby zobaczyć jak wygląda raport, albo skopiuj link i otwórz na komputerze, gdzie masz plik CSV z Allegro.
+          </p>
+        </div>
+        <div class="mobile-hint-actions">
+          <button class="btn btn-secondary" id="copyPageLinkBtn" type="button">Skopiuj link na komputer</button>
+          <span id="copyLinkStatus" class="copy-status"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- KARTA UPLOADU -->
+    <section class="card upload-card" id="dropzone">
+      <div class="upload-inner">
+        <div class="upload-icon" aria-hidden="true">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
+            <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8l-6-6z" stroke="#1d4ed8" stroke-width="1.8" stroke-linejoin="round"/>
+            <path d="M14 2v6h6M12 18v-6M9 15l3-3 3 3" stroke="#1d4ed8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <h2>Wybierz lub upuść plik CSV z panelu Allegro</h2>
+        <p class="muted">
+          Obsługuje eksporty z <strong>Środki i historia operacji</strong> oraz <strong>Rozliczenia / Podsumowanie opłat</strong> (UTF-8 / Windows-1250, kolumna <code>Kwota</code> lub <code>Uznanie / Obciążenie</code>).
+        </p>
+
+        <div class="upload-actions">
+          <label class="btn btn-primary" for="csvFileInput">Wybierz plik CSV z dysku</label>
+          <input type="file" id="csvFileInput" accept=".csv,.txt" hidden />
+          <button class="btn btn-secondary" id="loadSampleBtn" type="button">
+            Otwórz na przykładowych danych
+          </button>
+        </div>
+
+        <div class="privacy-note">
+          <strong>Prywatność pliku CSV:</strong> Plik jest przetwarzany wyłącznie w pamięci Twojej przeglądarki — żadne kwoty, ID ofert ani dane zamówień nie opuszczają Twojego komputera (możesz odłączyć internet przed wybraniem pliku).
+        </div>
+
+        <details class="how-to">
+          <summary>Instrukcja: skąd pobrać plik CSV w Allegro Sales Center?</summary>
+          <ol>
+            <li><strong>Ścieżka 1 (zalecana — najwięcej szczegółów):</strong> Zaloguj się do <em>Allegro Sales Center</em> → <strong>Finanse → Środki i historia operacji</strong> → wybierz okres (np. poprzedni miesiąc) → kliknij <strong>Wygeneruj zestawienie (CSV)</strong> (plik pobierze się od razu lub trafi na e-mail).</li>
+            <li><strong>Ścieżka 2 (alternatywna):</strong> <strong>Finanse → Rozliczenia z Allegro</strong> lub <strong>Podsumowanie opłat</strong> → zakładka <em>Oferty / Konto</em> → eksport do pliku <strong>CSV</strong>.</li>
+          </ol>
+        </details>
+      </div>
+    </section>
+
+    <div id="errorBanner" class="alert alert-error hidden"></div>
+    <div id="currencyWarning" class="alert alert-warn hidden"></div>
+
+    <!-- SEKCJA WYNIKÓW -->
+    <section id="resultsSection" class="results hidden">
+      <div id="demoBanner" class="alert alert-info hidden">
+        <strong>Tryb przykładowych danych:</strong> Poniższy raport pokazuje symulację przykładowego sklepu. Wrzuć własny plik CSV (na komputerze), żeby przeanalizować swoje rozliczenia.
+      </div>
+
+      <div class="results-header">
+        <div>
+          <div class="file-meta" id="fileMetaChip">Plik: —</div>
+          <h2>Zestawienie opłat dodatkowych: <span class="sum-highlight" id="totalLeakHero">0,00 zł</span></h2>
+          <p class="muted" id="fileStatsText">—</p>
+        </div>
+        <div class="header-actions">
+          <button class="btn btn-primary" id="exportCsvBtn" type="button">Pobierz zestawienie CSV</button>
+          <button class="btn btn-secondary" id="resetBtn" type="button">Wczytaj inny plik</button>
+        </div>
+      </div>
+
+      <!-- 4 KARTY KSIĘGOWE -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Dopłaty gabarytowe i wagowe</div>
+          <div class="kpi-value num" id="kpiSurcharges">0,00 zł</div>
+          <div class="kpi-sub" id="kpiSurchargesCount">0 pozycji</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Promowanie ofert bez sprzedaży</div>
+          <div class="kpi-value num" id="kpiZombies">0,00 zł</div>
+          <div class="kpi-sub" id="kpiZombiesCount">0 ofert</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Opłaty za podjazdy kuriera</div>
+          <div class="kpi-value num" id="kpiPickups">0,00 zł</div>
+          <div class="kpi-sub" id="kpiPickupsCount">0 podjazdów</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Pozostałe korekty i opłaty dodatkowe</div>
+          <div class="kpi-value num" id="kpiOther">0,00 zł</div>
+          <div class="kpi-sub" id="kpiOtherCount">0 pozycji</div>
+        </div>
+      </div>
+
+      <!-- ROZBICIE NA PRZEWOŹNIKÓW -->
+      <div class="card panel" id="carrierPanel">
+        <h3>Dopłaty gabarytowe i wagowe według przewoźnika</h3>
+        <div id="carrierBars" class="carrier-bars"></div>
+      </div>
+
+      <!-- PEŁNA TABELA Z PAGINACJĄ -->
+      <div class="card panel">
+        <div class="panel-head">
+          <div>
+            <h3>Szczegółowy wykaz pozycji</h3>
+            <p class="muted">
+              Wersja beta ma charakter poglądowy i nie stanowi porady księgowej ani prawnej — przed złożeniem reklamacji do Allegro lub przewoźnika zweryfikuj każdą pozycję z fakturą.
+            </p>
+          </div>
+        </div>
+
+        <div class="tabs">
+          <button class="tab active" data-tab="surcharges" type="button">Dopłaty gabarytowe (<span id="tabCountSurcharges">0</span>)</button>
+          <button class="tab" data-tab="zombies" type="button">Promowanie bez sprzedaży (<span id="tabCountZombies">0</span>)</button>
+          <button class="tab" data-tab="pickups" type="button">Podjazdy kuriera (<span id="tabCountPickups">0</span>)</button>
+          <button class="tab" data-tab="other" type="button">Inne / korekty (<span id="tabCountOther">0</span>)</button>
+        </div>
+
+        <div class="table-wrap">
+          <table id="detailsTable">
+            <thead id="detailsThead"></thead>
+            <tbody id="detailsTbody"></tbody>
+          </table>
+        </div>
+
+        <div id="paginationBar" class="pagination-bar hidden">
+          <span class="muted" id="paginationInfo"></span>
+          <button class="btn btn-secondary" id="loadMoreBtn" type="button">Pokaż kolejne 200 pozycji</button>
+        </div>
+      </div>
+
+      <!-- ANKIETA WALIDACYJNA Z REALNYM ZBIERANIEM GŁOSÓW I E-MAILA -->
+      <div class="card panel feedback-card">
+        <div class="feedback-inner">
+          <div>
+            <h3 id="feedbackHeading">Czy ten raport pokazał Ci opłaty, których wcześniej nie zauważyłeś?</h3>
+            <p class="muted">
+              Rozwijam to narzędzie po godzinach. Twój głos pomoże mi zdecydować, czy budować wersję z porównywaniem miesięcy i gotowym zestawieniem pod reklamacje.
+            </p>
+          </div>
+
+          <div class="feedback-actions" id="feedbackButtons">
+            <button class="btn btn-primary" data-vote="paid_49" type="button">Tak — zapłaciłbym ok. 49 zł za pełny audyt</button>
+            <button class="btn btn-secondary" data-vote="useful_free" type="button">Przydatne, ale tylko w wersji darmowej</button>
+            <button class="btn btn-ghost" data-vote="not_useful" type="button">Nic nowego — widzę to w panelu</button>
+          </div>
+
+          <!-- OPCJONALNY E-MAIL PO KLIKNIĘCIU "TAK — ZAPŁACIŁBYM" -->
+          <form id="emailCaptureForm" class="email-capture hidden">
+            <p class="email-prompt">
+              Dzięki! Chcesz dostać wiadomość, gdy wyjdzie pełna wersja (z porównywaniem miesięcy i eksportem pod reklamacje)?
+            </p>
+            <div class="email-row">
+              <input type="email" id="betaEmailInput" placeholder="twoj@email.pl (opcjonalnie)" autocomplete="email" />
+              <button class="btn btn-primary" type="submit">Wyślij</button>
+              <button class="btn btn-ghost" id="skipEmailBtn" type="button">Pomiń</button>
+            </div>
+            <p class="feedback-privacy" style="margin-top:8px;">
+              RODO: Administratorem adresu e-mail jest Marcin Urban (kontakt w sekcji Autor poniżej). E-mail służy wyłącznie do jednorazowego powiadomienia o pełnej wersji narzędzia; w każdej chwili możesz poprosić o jego usunięcie.
+            </p>
+          </form>
+
+          <div id="feedbackThanks" class="feedback-thanks hidden">
+            Dziękuję za odpowiedź! Jeśli jakaś opłata w Twoim pliku nie została wykryta, rozwiń poniżej diagnostykę nazw kolumn (bez kwot) i podeślij mi ją — dopiszę regułę.
+          </div>
+
+          <p class="feedback-privacy">
+            Głosowanie w ankiecie przesyła wyłącznie Twój wybrany przycisk (i ewentualny e-mail, jeśli go wpiszesz). <strong>Twój plik CSV nigdy nie opuszcza przeglądarki.</strong>
+          </p>
+        </div>
+      </div>
+
+      <!-- DIAGNOSTYKA FORMATU -->
+      <details class="card panel diag-panel">
+        <summary>Diagnostyka formatu CSV (nazwy kolumn i nierozpoznanych typów opłat — bez kwot)</summary>
+        <p class="muted">
+          Allegro okresowo zmienia nazwy typów operacji w plikach CSV. Poniższy blok zawiera <strong>wyłącznie nagłówki kolumn i nazwy nierozpoznanych kategorii</strong> — bez żadnych kwot, numerów zamówień ani danych klientów.
+        </p>
+        <pre id="diagOutput" class="diag-pre"></pre>
+        <button class="btn btn-secondary" id="copyDiagBtn" type="button">Kopiuj diagnostykę (bez kwot)</button>
+        <span id="copyDiagStatus" class="copy-status"></span>
+      </details>
+    </section>
+
+    <!-- SEKCJA O AUTORZE -->
+    <section class="card author-card">
+      <div class="author-grid">
+        <div>
+          <h3>Kto stworzył Dopłatometr i jak działa bezpieczeństwo?</h3>
+          <p class="muted">
+            Jestem niezależnym programistą z Polski. Stworzyłem to proste narzędzie, bo ręczne przeglądanie kilku tysięcy wierszy CSV z rozliczeń Allegro w Excelu zajmuje godziny, a wielu sprzedawców słusznie nie chce podpinać kluczy API/OAuth swojego sklepu do nieznanych aplikacji.
+          </p>
+          <ul class="trust-list">
+            <li><strong>Zero przesyłania plików CSV:</strong> cały parser działa wyłącznie lokalnie w Twojej przeglądarce (1 plik JavaScript).</li>
+            <li><strong>Zero logowania i zero OAuth:</strong> nigdy nie prosimy o hasło ani dostęp do konta Allegro.</li>
+            <li><strong>Jawny kod do wglądu (source-available):</strong> przed wrzuceniem pliku możesz przejrzeć cały kod źródłowy parsera na GitHubie.</li>
+          </ul>
+        </div>
+        <div class="author-meta">
+          <div class="author-box">
+            <div class="author-label">Autor i kontakt</div>
+            <p class="author-line"><strong>Autor:</strong> Marcin Urban</p>
+            <p class="author-line"><strong>Kod źródłowy (GitHub):</strong> <a href="https://github.com/urbanmarcin/doplatometr" target="_blank" rel="noopener">github.com/urbanmarcin/doplatometr</a></p>
+            <p class="author-line"><strong>Kontakt:</strong> <a href="mailto:kontakt@doplatometr.pl">kontakt@doplatometr.pl</a></p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>Dopłatometr (doplatometr.pl) — niezależne narzędzie analityczne (niepowiązane z Allegro sp. z o.o.).</span>
+      <span>Przetwarzanie plików CSV odbywa się w 100% lokalnie w przeglądarce.</span>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
